@@ -62,7 +62,8 @@ class WebhookTest extends TestCase {
 	 * @dataProvider unknownEventDataProvider The data provider.
 	 */
 	public function testUnknownEvent(string $event): void {
-		$this->expectExceptionObject(new \InvalidArgumentException(sprintf('Unknown GitLab webhook event "%s".', $event)));
+		$message = sprintf('Unknown GitLab webhook event "%s".', $event);
+		$this->expectExceptionObject(new \InvalidArgumentException($message));
 
 		new Webhook($event);
 	}
@@ -82,7 +83,10 @@ class WebhookTest extends TestCase {
 	 */
 	public function testRepeatable(): void {
 		$attributes = (new \ReflectionMethod(WebhookController::class, 'multiple'))->getAttributes(Webhook::class);
-		$events = array_map(static fn(\ReflectionAttribute $attribute): string => $attribute->newInstance()->getEvent(), $attributes);
+		$events = array_map(
+			static fn(\ReflectionAttribute $attribute): string => $attribute->newInstance()->getEvent(),
+			$attributes
+		);
 
 		self::assertSame(['push', 'pipeline'], $events);
 	}

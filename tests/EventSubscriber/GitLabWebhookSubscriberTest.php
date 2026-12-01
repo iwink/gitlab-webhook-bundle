@@ -310,7 +310,8 @@ class GitLabWebhookSubscriberTest extends TestCase {
 	 * @since 2.0.0
 	 */
 	public function testOnControllerEmbeddedArrayToken(): void {
-		$this->expectExceptionObject(new \LogicException('Parameter "gitlab.tokens" in a webhook token must be a scalar.'));
+		$message = 'Parameter "gitlab.tokens" in a webhook token must be a scalar.';
+		$this->expectExceptionObject(new \LogicException($message));
 
 		$request = $this->createWebhookRequest('pipeline', 'Pipeline Hook', 'anything');
 		$this->subscriber->onController($this->createWebhookControllerEvent('embeddedArrayToken', $request));
