@@ -2,15 +2,15 @@
 
 namespace Iwink\GitLabWebhookBundle\Tests\EventSubscriber;
 
-use Doctrine\Common\Annotations\AnnotationReader;
-use Doctrine\Common\Annotations\Reader as ReaderInterface;
 use Iwink\GitLabWebhookBundle\Event\Exception\InvalidWebhookRequestException;
 use Iwink\GitLabWebhookBundle\Event\PipelineEvent;
 use Iwink\GitLabWebhookBundle\EventSubscriber\GitLabWebhookSubscriber;
 use Iwink\GitLabWebhookBundle\Tests\Fixtures\WebhookController;
 use Iwink\GitLabWebhookBundle\Tests\TestCase;
+use Symfony\Component\DependencyInjection\Container;
+use Symfony\Component\DependencyInjection\ParameterBag\ContainerBag;
+use Symfony\Component\DependencyInjection\ParameterBag\ParameterBag;
 use Symfony\Component\HttpFoundation\JsonResponse;
-use Symfony\Component\HttpFoundation\ParameterBag;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpKernel\Event\ControllerArgumentsEvent;
@@ -42,25 +42,68 @@ class GitLabWebhookSubscriberTest extends TestCase {
 	protected function setUp(): void {
 		parent::setUp();
 
-		$this->subscriber = new GitLabWebhookSubscriber('test', new AnnotationReader());
+		$this->subscriber = $this->createSubscriber('test');
+	}
+
+	/**
+	 * Creates a subscriber with fixed container parameters.
+	 * @since 2.0.0
+	 * @param string $environment The environment.
+	 * @return GitLabWebhookSubscriber The subscriber.
+	 */
+	private function createSubscriber(string $environment): GitLabWebhookSubscriber {
+		$parameters = new ParameterBag([
+			'gitlab.token' => 'secret',
+			'gitlab.tokens' => ['first', 'second'],
+			'gitlab.empty' => [],
+		]);
+
+		return new GitLabWebhookSubscriber($environment, new ContainerBag(new Container($parameters)));
+	}
+
+	/**
+	 * Creates a POST request with a GitLab payload.
+	 * @since 2.0.0
+	 * @param string $objectKind The payload's object kind.
+	 * @param string $eventHeader The X-Gitlab-Event header.
+	 * @param string|null $token The X-Gitlab-Token header, if any.
+	 * @return Request The request.
+	 */
+	private function createWebhookRequest(string $objectKind, string $eventHeader, ?string $token = null): Request {
+		$request = Request::create('/', 'POST', [], [], [], [], \json_encode(['object_kind' => $objectKind]));
+		$request->headers->set('X-Gitlab-Event', [$eventHeader]);
+		if (null !== $token) {
+			$request->headers->set('X-Gitlab-Token', $token);
+		}
+
+		return $request;
 	}
 
 	/**
 	 * Creates a {@see ControllerEvent} to pass to the event subscriber.
 	 * @since 1.0.0
-	 * @param string $controller The request _controller attribute.
+	 * @param callable $controller The controller.
 	 * @param Request $request The request.
 	 * @return ControllerEvent The event.
 	 */
-	private function createControllerEvent(string $controller, Request $request): ControllerEvent {
-		$request->attributes->set('_controller', $controller);
-
+	private function createControllerEvent(callable $controller, Request $request): ControllerEvent {
 		return new ControllerEvent(
 			$this->createMock(HttpKernelInterface::class),
-			static fn(): bool => true,
+			$controller,
 			$request,
-			HttpKernelInterface::MASTER_REQUEST,
+			HttpKernelInterface::MAIN_REQUEST,
 		);
+	}
+
+	/**
+	 * Creates a {@see ControllerEvent} for an action of {@see WebhookController}.
+	 * @since 2.0.0
+	 * @param string $action The action.
+	 * @param Request $request The request.
+	 * @return ControllerEvent The event.
+	 */
+	private function createWebhookControllerEvent(string $action, Request $request): ControllerEvent {
+		return $this->createControllerEvent([new WebhookController(), $action], $request);
 	}
 
 	/**
@@ -78,7 +121,7 @@ class GitLabWebhookSubscriberTest extends TestCase {
 			static fn(): bool => true,
 			[],
 			$request,
-			HttpKernelInterface::MASTER_REQUEST,
+			HttpKernelInterface::MAIN_REQUEST,
 		);
 	}
 
@@ -96,42 +139,34 @@ class GitLabWebhookSubscriberTest extends TestCase {
 		return new ExceptionEvent(
 			$this->createMock(HttpKernelInterface::class),
 			$request,
-			HttpKernelInterface::MASTER_REQUEST,
+			HttpKernelInterface::MAIN_REQUEST,
 			$e,
 		);
 	}
 
 	/**
-	 * Test case for {@see GitLabWebhookSubscriber::onController()} with an unsupported controller.
+	 * Test case for {@see GitLabWebhookSubscriber::onController()} with a closure as controller.
 	 * @since 1.0.0
 	 */
-	public function testOnControllerNotSupported(): void {
-		$reader = $this->createMock(ReaderInterface::class);
-		$reader
-			->expects(self::never())
-			->method('getMethodAnnotations');
-
+	public function testOnControllerClosure(): void {
 		$request = Request::create('/');
-		$event = $this->createControllerEvent('Closure', $request);
+		$event = $this->createControllerEvent(static fn(): bool => true, $request);
 
-		$subscriber = new GitLabWebhookSubscriber('test', $reader);
-		$subscriber->onController($event);
+		$this->subscriber->onController($event);
+		self::assertFalse($request->attributes->getBoolean('_has_gitlab_event'));
+		self::assertFalse($request->attributes->has('_gitlab_event'));
 	}
 
 	/**
-	 * Test case for {@see GitLabWebhookSubscriber::onController()} without annotations.
+	 * Test case for {@see GitLabWebhookSubscriber::onController()} without attributes.
 	 * @since 1.0.0
 	 */
-	public function testOnControllerNoAnnotation(): void {
-		$request = $this->createMock(Request::class);
-		$request->attributes = new ParameterBag();
-		$request
-			->expects(self::never())
-			->method('getMethod');
-
-		$event = $this->createControllerEvent(WebhookController::class . '::noAnnotation', $request);
+	public function testOnControllerNoAttribute(): void {
+		$request = Request::create('/', 'GET');
+		$event = $this->createWebhookControllerEvent('noAttribute', $request);
 
 		$this->subscriber->onController($event);
+		self::assertFalse($request->attributes->getBoolean('_has_gitlab_event'));
 	}
 
 	/**
@@ -142,7 +177,7 @@ class GitLabWebhookSubscriberTest extends TestCase {
 		$this->expectExceptionObject(new MethodNotAllowedHttpException(['POST']));
 
 		$request = Request::create('/');
-		$event = $this->createControllerEvent(WebhookController::class . '::annotation', $request);
+		$event = $this->createWebhookControllerEvent('attribute', $request);
 
 		$this->subscriber->onController($event);
 	}
@@ -159,22 +194,22 @@ class GitLabWebhookSubscriberTest extends TestCase {
 		));
 
 		$request = Request::create('/', 'POST');
-		$event = $this->createControllerEvent(WebhookController::class . '::annotation', $request);
+		$event = $this->createWebhookControllerEvent('attribute', $request);
 
 		$this->subscriber->onController($event);
 	}
 
 	/**
-	 * Test case for {@see GitLabWebhookSubscriber::onController()} with an annotation mismatch.
+	 * Test case for {@see GitLabWebhookSubscriber::onController()} with an unsupported event.
 	 * @since 1.0.0
 	 */
-	public function testOnControllerAnnotationMismatch(): void {
+	public function testOnControllerUnsupportedEvent(): void {
 		$this->expectExceptionObject(new BadRequestHttpException('This webhook does not support the "job" event.'));
 
 		$payload = ['object_kind' => 'build'];
 		$request = Request::create('/', 'POST', [], [], [], [], \json_encode($payload));
 		$request->headers->set('X-Gitlab-Event', ['Job Hook']);
-		$event = $this->createControllerEvent(WebhookController::class . '::annotation', $request);
+		$event = $this->createWebhookControllerEvent('attribute', $request);
 
 		$this->subscriber->onController($event);
 	}
@@ -189,7 +224,7 @@ class GitLabWebhookSubscriberTest extends TestCase {
 		$payload = ['object_kind' => 'pipeline'];
 		$request = Request::create('/', 'POST', [], [], [], [], \json_encode($payload));
 		$request->headers->set('X-Gitlab-Event', ['Pipeline Hook']);
-		$event = $this->createControllerEvent(WebhookController::class . '::annotation', $request);
+		$event = $this->createWebhookControllerEvent('attribute', $request);
 
 		$this->subscriber->onController($event);
 	}
@@ -205,7 +240,7 @@ class GitLabWebhookSubscriberTest extends TestCase {
 		$request = Request::create('/', 'POST', [], [], [], [], \json_encode($payload));
 		$request->headers->set('X-Gitlab-Event', ['Pipeline Hook']);
 		$request->headers->set('X-Gitlab-Token', 'invalid');
-		$event = $this->createControllerEvent(WebhookController::class . '::annotation', $request);
+		$event = $this->createWebhookControllerEvent('attribute', $request);
 
 		$this->subscriber->onController($event);
 	}
@@ -219,10 +254,78 @@ class GitLabWebhookSubscriberTest extends TestCase {
 		$request = Request::create('/', 'POST', [], [], [], [], \json_encode($payload));
 		$request->headers->set('X-Gitlab-Event', ['Pipeline Hook']);
 		$request->headers->set('X-Gitlab-Token', 'token');
-		$event = $this->createControllerEvent(WebhookController::class . '::annotation', $request);
+		$event = $this->createWebhookControllerEvent('attribute', $request);
 
 		$this->subscriber->onController($event);
 		self::assertEquals(new PipelineEvent($payload), $request->attributes->get('_gitlab_event'));
+	}
+
+	/**
+	 * Data provider for {@see GitLabWebhookSubscriberTest::testOnControllerParameterTokens()}.
+	 * @since 2.0.0
+	 * @return mixed[][] The data set.
+	 */
+	public function parameterTokensDataProvider(): array {
+		return [
+			'String parameter' => ['secret', true],
+			'Array parameter, first value' => ['first', true],
+			'Array parameter, second value' => ['second', true],
+			'Unknown parameter stays literal' => ['%unknown.parameter%', true],
+			'Embedded parameter' => ['prefix-secret', true],
+			'Unresolved reference' => ['%gitlab.token%', false],
+		];
+	}
+
+	/**
+	 * Test case for {@see GitLabWebhookSubscriber::onController()} with tokens from container parameters.
+	 * @since 2.0.0
+	 * @param string $token The token sent by GitLab.
+	 * @param bool $accepted Whether the token is accepted.
+	 * @dataProvider parameterTokensDataProvider The data provider.
+	 */
+	public function testOnControllerParameterTokens(string $token, bool $accepted): void {
+		if (!$accepted) {
+			$this->expectExceptionObject(new AccessDeniedHttpException('Invalid secret token.'));
+		}
+
+		$request = $this->createWebhookRequest('pipeline', 'Pipeline Hook', $token);
+		$this->subscriber->onController($this->createWebhookControllerEvent('parameterTokens', $request));
+
+		self::assertInstanceOf(PipelineEvent::class, $request->attributes->get('_gitlab_event'));
+	}
+
+	/**
+	 * Test case for {@see GitLabWebhookSubscriber::onController()} when the configured tokens resolve to none.
+	 * @since 2.0.0
+	 */
+	public function testOnControllerEmptyTokensDenies(): void {
+		$this->expectExceptionObject(new AccessDeniedHttpException('Invalid secret token.'));
+
+		$request = $this->createWebhookRequest('pipeline', 'Pipeline Hook', 'anything');
+		$this->subscriber->onController($this->createWebhookControllerEvent('emptyTokens', $request));
+	}
+
+	/**
+	 * Test case for {@see GitLabWebhookSubscriber::onController()} with an array parameter inside a token.
+	 * @since 2.0.0
+	 */
+	public function testOnControllerEmbeddedArrayToken(): void {
+		$this->expectExceptionObject(new \LogicException('Parameter "gitlab.tokens" in a webhook token must be a scalar.'));
+
+		$request = $this->createWebhookRequest('pipeline', 'Pipeline Hook', 'anything');
+		$this->subscriber->onController($this->createWebhookControllerEvent('embeddedArrayToken', $request));
+	}
+
+	/**
+	 * Test case for {@see GitLabWebhookSubscriber::onController()} with multiple attributes on one action.
+	 * @since 2.0.0
+	 */
+	public function testOnControllerMultipleAttributes(): void {
+		$request = $this->createWebhookRequest('push', 'Push Hook');
+		$this->subscriber->onController($this->createWebhookControllerEvent('multiple', $request));
+
+		self::assertTrue($request->attributes->getBoolean('_has_gitlab_event'));
+		self::assertNotNull($request->attributes->get('_gitlab_event'));
 	}
 
 	/**
@@ -284,7 +387,7 @@ class GitLabWebhookSubscriberTest extends TestCase {
 	public function testOnException(\Throwable $exception, Response $expected, string $environment = 'test'): void {
 		$event = $this->createExceptionEvent($exception);
 
-		$subscriber = new GitLabWebhookSubscriber($environment, new AnnotationReader());
+		$subscriber = $this->createSubscriber($environment);
 		$subscriber->onException($event);
 
 		$actual = $event->getResponse();

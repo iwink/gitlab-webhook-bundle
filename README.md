@@ -2,19 +2,29 @@
 
 [![License](https://poser.pugx.org/iwink/gitlab-webhook-bundle/license.png)](https://packagist.org/packages/iwink/gitlab-webhook-bundle)
 [![Tag](https://img.shields.io/github/v/tag/iwink/gitlab-webhook-bundle)](https://github.com/iwink/gitlab-webhook-bundle/releases)
-[![Build Status](https://img.shields.io/github/workflow/status/iwink/gitlab-webhook-bundle/Tests?label=phpunit)](https://github.com/iwink/gitlab-webhook-bundle/actions?query=workflow%3A%22Tests%22)
+[![Build Status](https://img.shields.io/github/actions/workflow/status/iwink/gitlab-webhook-bundle/test.yml?label=phpunit)](https://github.com/iwink/gitlab-webhook-bundle/actions?query=workflow%3A%22Tests%22)
 
 Symfony bundle to process [GitLab webhooks](https://docs.gitlab.com/ee/user/project/integrations/webhooks.html).
 
 ## Installation
 
-To use this bundle, install it using [Composer](getcomposer.org): `composer require iwink/gitlab-webhook-bundle`. If 
+To use this bundle, install it using [Composer](https://getcomposer.org): `composer require iwink/gitlab-webhook-bundle`. If 
 your project uses [Symfony Flex](https://github.com/symfony/flex), you are done. If not, make sure to enable the bundle
 in your project's `config/bundles.php`.
 
+Requires PHP 8.1 or higher and Symfony 6.4 or 7.x.
+
+### Upgrading from 1.x
+
+- Replace every `@Webhook(...)` docblock annotation with the `#[Webhook(...)]` attribute and import
+  `Iwink\GitLabWebhookBundle\Attribute\Webhook` instead of `Iwink\GitLabWebhookBundle\Annotation\Webhook`:
+  `@Webhook("push", tokens={"%gitlab.secret_token%"})` becomes `#[Webhook('push', tokens: ['%gitlab.secret_token%'])]`.
+- The bundle no longer needs `doctrine/annotations` and no longer replaces the `annotations.reader` service.
+- If you defined `GitLabWebhookSubscriber` yourself, its second argument is now the `parameter_bag` service.
+
 ## Usage
 
-To mark a controller as a GitLab webhook, you can use the `@Webhook(event="event")` annotation above your controller and
+To mark a controller as a GitLab webhook, you can use the `#[Webhook('event')]` attribute on your controller action and
 define a `Iwink\GitLabWebhookBundle\Event\WebhookEvent` argument in your method:
 
 ```php
@@ -22,20 +32,16 @@ define a `Iwink\GitLabWebhookBundle\Event\WebhookEvent` argument in your method:
 
 namespace App\Controller;
 
-use Iwink\GitLabWebhookBundle\Annotation\Webhook;
+use Iwink\GitLabWebhookBundle\Attribute\Webhook;
 use Iwink\GitLabWebhookBundle\Event\PipelineEvent;
 use Iwink\GitLabWebhookBundle\Scheduler;
 use Symfony\Component\HttpFoundation\JsonResponse;
-use Symfony\Component\Routing\Annotation\Route;
+use Symfony\Component\Routing\Attribute\Route;
 
-/**
- * @Route("/webhook", name="webhook_")
- */
+#[Route('/webhook', name: 'webhook_')]
 class WebhookController {
-    /**
-     * @Route("/pipeline", name="pipeline")
-     * @Webhook("pipeline")
-     */
+    #[Route('/pipeline', name: 'pipeline')]
+    #[Webhook('pipeline')]
     public function pipeline(PipelineEvent $event, Scheduler $scheduler): JsonResponse {
         $status = $event->getObjectAttributes()['status'];
         if ('success' === $status) {
@@ -52,9 +58,9 @@ class WebhookController {
 
 ```
 
-The example above annotates the `pipeline` method as a webhook which receives a 
+The example above marks the `pipeline` method as a webhook which receives a 
 [`Pipeline Hook`](https://docs.gitlab.com/ee/user/project/integrations/webhooks.html#pipeline-events) event by using 
-the `@Webhook("pipeline")` annotation. The event is injected into the method's `$event` argument. The injection is based
+the `#[Webhook('pipeline')]` attribute. The event is injected into the method's `$event` argument. The injection is based
 on the typehint (`PipelineEvent`) of the argument, the argument's name doesn't matter. Because GitLab expects a response 
 [as soon as possible](https://docs.gitlab.com/ee/user/project/integrations/webhooks.html#webhook-endpoint-tips), the 
 expensive part of the webhook is scheduled and executed after a response has been sent by the 
@@ -64,26 +70,22 @@ expensive part of the webhook is scheduled and executed after a response has bee
 
 GitLab has the option to secure a webhook with a 
 [secret token](https://docs.gitlab.com/ee/user/project/integrations/webhooks.html#secret-token). You can define these 
-secret tokens in a webhook annotation:
+secret tokens in a webhook attribute:
 
 ```php
 <?php
 
 namespace App\Controller;
 
-use Iwink\GitLabWebhookBundle\Annotation\Webhook;
+use Iwink\GitLabWebhookBundle\Attribute\Webhook;
 use Iwink\GitLabWebhookBundle\Event\PipelineEvent;
 use Symfony\Component\HttpFoundation\JsonResponse;
-use Symfony\Component\Routing\Annotation\Route;
+use Symfony\Component\Routing\Attribute\Route;
 
-/**
- * @Route("/webhook", name="webhook_")
- */
+#[Route('/webhook', name: 'webhook_')]
 class WebhookController {
-    /**
-     * @Route("/pipeline", name="pipeline")
-     * @Webhook("pipeline", tokens={"secret_token"})
-     */
+    #[Route('/pipeline', name: 'pipeline')]
+    #[Webhook('pipeline', tokens: ['secret_token'])]
     public function pipeline(PipelineEvent $event): JsonResponse {
         // Handle request
     }
@@ -92,46 +94,39 @@ class WebhookController {
 ```
 
 The received `Pipeline Hook` request should now contain the secret token (provided by the `X-GitLab-Token` header), otherwise the request fails. The `tokens` 
-should be defined as an array because it's possible to define multiple tokens for the same annotation since multiple 
+should be defined as an array because it's possible to define multiple tokens for the same attribute since multiple 
 GitLab projects might trigger the same webhook. The tokens can also be defined as a 
 [configuration parameter](https://symfony.com/doc/current/configuration.html#configuration-parameters) using the 
-`%parameter.name%` format: `@Webhook("pipeline", tokens={"%gitlab.secret_token%"})`. Since parameters can contain 
+`%parameter.name%` format: `#[Webhook('pipeline', tokens: ['%gitlab.secret_token%'])]`. Since parameters can contain 
 [environment variables](https://symfony.com/doc/current/configuration.html#configuration-based-on-environment-variables),
 configuring the secrets is very flexible.
 
-#### Caveat
-
-Because Symfony caches the annotations, and the file defining the annotation is not changed when updating a parameter, 
-you should manually clear the cache after changing a secret parameter's value. This will only ever happen in the `dev` 
-environment because in the `prod` environment the container is always cached (everytime your code changes, you will need 
-to clear the cache). 
+Parameters are resolved at runtime, so changing a secret (e.g. an environment variable) doesn't require clearing the 
+cache. A token that is exactly an array parameter (`'%gitlab.secret_tokens%'`) accepts each of its values, and an 
+unknown parameter is kept as a literal token.
 
 ### Multiple webhooks
 
-It's possible to register multiple webhooks to a single controller by using multiple `@Webhook` annotations:
+It's possible to register multiple webhooks to a single controller by using multiple `#[Webhook]` attributes:
 
 ```php
 <?php
 
 namespace App\Controller;
 
-use Iwink\GitLabWebhookBundle\Annotation\Webhook;
+use Iwink\GitLabWebhookBundle\Attribute\Webhook;
 use Iwink\GitLabWebhookBundle\Event\MergeRequestEvent;
 use Iwink\GitLabWebhookBundle\Event\PushEvent;
 use Iwink\GitLabWebhookBundle\Event\WebhookEvent;
 use Iwink\GitLabWebhookBundle\Scheduler;
 use Symfony\Component\HttpFoundation\JsonResponse;
-use Symfony\Component\Routing\Annotation\Route;
+use Symfony\Component\Routing\Attribute\Route;
 
-/**
- * @Route("/webhook", name="webhook_")
- */
+#[Route('/webhook', name: 'webhook_')]
 class WebhookController {
-    /**
-     * @Route("/pipeline", name="pipeline")
-     * @Webhook("push")
-     * @Webhook(event="merge request")
-     */
+    #[Route('/pipeline', name: 'pipeline')]
+    #[Webhook('push')]
+    #[Webhook(event: 'merge request')]
     public function pipeline(WebhookEvent $event, Scheduler $scheduler): JsonResponse {
         if (
             ($event instanceof PushEvent && 'some/project' === $event->getProject()['name'])
@@ -151,9 +146,8 @@ class WebhookController {
 ```
 
 The injected `$event` is now either a `Iwink\GitLabWebhookBundle\Event\PushEvent` or a 
-`Iwink\GitLabWebhookBundle\Event\MergeRequestEvent`. Notice the difference between the 2 `@Webhook` annotations, both 
-the short (`@Webhook("push")`) and the long (`@Webhook(event="merge request")`) syntax give the same result so it 
-doesn't matter which syntax you use.
+`Iwink\GitLabWebhookBundle\Event\MergeRequestEvent`. Both the positional (`#[Webhook('push')]`) and the named 
+(`#[Webhook(event: 'merge request')]`) syntax give the same result.
 
 ### Supported webhooks
 

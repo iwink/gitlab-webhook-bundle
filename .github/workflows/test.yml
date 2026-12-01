@@ -7,9 +7,13 @@ jobs:
         runs-on: ubuntu-latest
         strategy:
             matrix:
-                php-versions: [ '7.4', '8.0', '8.1' ]
+                php-versions: [ '8.1', '8.2', '8.3', '8.4' ]
+                symfony-versions: [ '6.4.*', '7.4.*' ]
+                exclude:
+                    -   php-versions: '8.1'
+                        symfony-versions: '7.4.*'
         steps:
-            -   uses: actions/checkout@v2
+            -   uses: actions/checkout@v4
             -   name: Install PHP
                 uses: shivammathur/setup-php@v2
                 with:
@@ -18,22 +22,21 @@ jobs:
             -   name: Check PHP Version
                 run: php -v
 
-            -   name: Validate composer.json and composer.lock
+            -   name: Validate composer.json
                 run: composer validate
 
-            -   name: Cache dependencies
-                id: cache
-                uses: actions/cache@v2
-                with:
-                    path: vendor
-                    key: ${{ runner.os }}-build-${{ matrix.php-versions }}-${{ hashFiles('composer.json') }}
-                    restore-keys: |
-                        ${{ runner.os }}-build-${{ matrix.php-versions }}-
+            -   name: Pin Symfony version
+                run: >-
+                    composer require --no-update
+                    symfony/config:${{ matrix.symfony-versions }}
+                    symfony/dependency-injection:${{ matrix.symfony-versions }}
+                    symfony/event-dispatcher:${{ matrix.symfony-versions }}
+                    symfony/http-foundation:${{ matrix.symfony-versions }}
+                    symfony/http-kernel:${{ matrix.symfony-versions }}
+                    symfony/yaml:${{ matrix.symfony-versions }}
 
             -   name: Install dependencies
-                if: steps.cache.outputs.cache-hit != 'true'
-                run: composer install --prefer-dist --no-progress
+                run: composer update --prefer-dist --no-progress
 
             -   name: Run test suite
                 run: vendor/bin/phpunit
-

@@ -2,12 +2,12 @@
 
 namespace Iwink\GitLabWebhookBundle\EventSubscriber;
 
-use Doctrine\Common\Annotations\Reader as ReaderInterface;
-use Iwink\GitLabWebhookBundle\Annotation\Webhook;
+use Iwink\GitLabWebhookBundle\Attribute\Webhook;
 use Iwink\GitLabWebhookBundle\Event\Exception\InvalidWebhookRequestException;
 use Iwink\GitLabWebhookBundle\Event\WebhookEvent;
 use Iwink\GitLabWebhookBundle\Event\WebhookEventFactory;
 use Iwink\GitLabWebhookBundle\Event\WebhookEventResolver;
+use Symfony\Component\DependencyInjection\ParameterBag\ContainerBagInterface;
 use Symfony\Component\EventDispatcher\EventSubscriberInterface;
 use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\Request;
@@ -27,6 +27,16 @@ use Symfony\Component\HttpKernel\Exception\UnauthorizedHttpException;
  */
 class GitLabWebhookSubscriber implements EventSubscriberInterface {
 	/**
+	 * Matches a `%parameter%` reference in a token.
+	 */
+	private const PARAMETER_PATTERN = '/%([^%]+)%/';
+
+	/**
+	 * Matches a token that consists of a single `%parameter%` reference.
+	 */
+	private const SINGLE_PARAMETER_PATTERN = '/^%([^%]+)%$/';
+
+	/**
 	 * Application environment.
 	 * @since 1.0.0
 	 * @var string
@@ -34,21 +44,21 @@ class GitLabWebhookSubscriber implements EventSubscriberInterface {
 	private string $environment;
 
 	/**
-	 * Annotation reader.
-	 * @since 1.0.0
-	 * @var ReaderInterface
+	 * Container parameters, used to resolve `%parameter%` references in tokens.
+	 * @since 2.0.0
+	 * @var ContainerBagInterface
 	 */
-	private ReaderInterface $reader;
+	private ContainerBagInterface $parameters;
 
 	/**
 	 * Creates a new event subscriber.
 	 * @since 1.0.0
 	 * @param string $environment Application environment.
-	 * @param ReaderInterface $reader Annotation reader.
+	 * @param ContainerBagInterface $parameters Container parameters.
 	 */
-	public function __construct(string $environment, ReaderInterface $reader) {
+	public function __construct(string $environment, ContainerBagInterface $parameters) {
 		$this->environment = $environment;
-		$this->reader = $reader;
+		$this->parameters = $parameters;
 	}
 
 	/**
@@ -65,73 +75,156 @@ class GitLabWebhookSubscriber implements EventSubscriberInterface {
 	}
 
 	/**
-	 * Tries to resolve a {@see WebhookEvent} from a {@see Request} if the {@see Webhook} annotation is present.
+	 * Resolves a {@see WebhookEvent} from the {@see Request} if the controller has a {@see Webhook} attribute.
 	 * @since 1.0.0
 	 * @param ControllerEvent $event The event.
 	 */
 	public function onController(ControllerEvent $event): void {
-		try {
-			$request = $event->getRequest();
-			$attributes = $request->attributes;
+		$tokensByEvent = $this->getTokensByEvent($event);
+		$attributes = $event->getRequest()->attributes;
 
-			// Resolve annotations
-			$method = new \ReflectionMethod($attributes->get('_controller'));
-			$annotations = array_filter(
-				$this->reader->getMethodAnnotations($method),
-				static fn(object $annotation): bool => $annotation instanceof Webhook
-			);
-
-			// Resolve events
-			$webhookEvents = [];
-			foreach ($annotations as $annotation) {
-				$tokens = ($webhookEvents[$event = $annotation->getEvent()] ??= []);
-				$webhookEvents[$event] = array_merge($tokens, $annotation->getTokens());
-			}
-
-			// Resolve event types
-			$attributes->set('_has_gitlab_event', !empty($webhookEvents));
-			if (!$attributes->getBoolean('_has_gitlab_event', false)) {
-				return;
-			}
-
-			try {
-				// A webhook controller only supports POST requests
-				if ('POST' !== $request->getMethod()) {
-					throw new MethodNotAllowedHttpException(['POST']);
-				}
-
-				// Create an event based on the request and check if it's valid
-				$webhookEvent = WebhookEventFactory::createFromRequest($request);
-				$webhookEventClasses = array_map([WebhookEventResolver::class, 'resolveClassByType'], array_keys($webhookEvents));
-				if (!\in_array($eventClass = get_class($webhookEvent), $webhookEventClasses, true)) {
-					throw new BadRequestHttpException(sprintf(
-						'This webhook does not support the "%s" event.',
-						WebhookEventResolver::resolveTypeByClass($eventClass)
-					));
-				}
-
-				// Validate token if necessary
-				$token = $request->headers->get('X-Gitlab-Token');
-				$tokens = $webhookEvents[WebhookEventResolver::resolveTypeByClass($eventClass)] ?? [];
-
-				// Token required but not present
-				if (empty($token) && !empty($tokens)) {
-					throw new UnauthorizedHttpException('GitLab secret token', 'Missing secret token.');
-				}
-
-				// Token required and incorrect
-				if (!empty($token) && !empty($tokens) && !\in_array($token, $tokens, true)) {
-					throw new AccessDeniedHttpException('Invalid secret token.');
-				}
-
-				// Store the event on the request attributes
-				$attributes->set('_gitlab_event', $webhookEvent);
-			} catch (InvalidWebhookRequestException $e) {
-				throw new BadRequestHttpException($e->getMessage(), $e);
-			}
-		} catch (\ReflectionException $e) {
-			// Pass, non-existing method or other callable
+		$attributes->set('_has_gitlab_event', [] !== $tokensByEvent);
+		if ([] === $tokensByEvent) {
+			return;
 		}
+
+		try {
+			$attributes->set('_gitlab_event', $this->createWebhookEvent($event->getRequest(), $tokensByEvent));
+		} catch (InvalidWebhookRequestException $e) {
+			throw new BadRequestHttpException($e->getMessage(), $e);
+		}
+	}
+
+	/**
+	 * Returns the configured tokens per event type; tokens of repeated attributes for one event are merged.
+	 * @since 2.0.0
+	 * @param ControllerEvent $event The event.
+	 * @return array<string, string[]> The unresolved tokens, keyed by event type.
+	 */
+	private function getTokensByEvent(ControllerEvent $event): array {
+		$tokensByEvent = [];
+		foreach ($event->getAttributes()[Webhook::class] ?? [] as $webhook) {
+			$tokens = $tokensByEvent[$webhook->getEvent()] ?? [];
+			$tokensByEvent[$webhook->getEvent()] = array_merge($tokens, $webhook->getTokens());
+		}
+
+		return $tokensByEvent;
+	}
+
+	/**
+	 * Replaces `%parameter%` references in tokens by their container parameter; unknown parameters stay as-is.
+	 * @since 2.0.0
+	 * @param string[] $tokens The tokens.
+	 * @return string[] The resolved tokens.
+	 */
+	private function resolveTokens(array $tokens): array {
+		$resolved = [];
+		foreach ($tokens as $token) {
+			$resolved = array_merge($resolved, $this->resolveToken($token));
+		}
+
+		return $resolved;
+	}
+
+	/**
+	 * Resolves a single token; a token that is exactly an array parameter yields all its values.
+	 * @since 2.0.0
+	 * @param string $token The token.
+	 * @return string[] The resolved tokens.
+	 */
+	private function resolveToken(string $token): array {
+		$isSingleParameter = 1 === preg_match(self::SINGLE_PARAMETER_PATTERN, $token, $matches);
+		if ($isSingleParameter && $this->parameters->has($matches[1])) {
+			$value = $this->parameters->get($matches[1]);
+			if (is_array($value)) {
+				return array_values($value);
+			}
+		}
+
+		$resolver = fn(array $match): string => $this->resolveParameter($match);
+
+		return [preg_replace_callback(self::PARAMETER_PATTERN, $resolver, $token)];
+	}
+
+	/**
+	 * Returns the value of a matched `%parameter%` reference, or the reference itself if the parameter is unknown.
+	 * @since 2.0.0
+	 * @param string[] $match The regex match: the full reference and the parameter name.
+	 * @return string The value.
+	 */
+	private function resolveParameter(array $match): string {
+		[$reference, $name] = $match;
+		if (!$this->parameters->has($name)) {
+			return $reference;
+		}
+
+		$value = $this->parameters->get($name);
+		if (!is_scalar($value)) {
+			throw new \LogicException(sprintf('Parameter "%s" in a webhook token must be a scalar.', $name));
+		}
+
+		return (string) $value;
+	}
+
+	/**
+	 * Creates the {@see WebhookEvent} from the request and validates its type and token.
+	 * @since 2.0.0
+	 * @param Request $request The request.
+	 * @param array<string, string[]> $tokensByEvent The allowed tokens, keyed by event type.
+	 * @return WebhookEvent The event.
+	 * @throws InvalidWebhookRequestException If the request isn't a valid webhook request.
+	 */
+	private function createWebhookEvent(Request $request, array $tokensByEvent): WebhookEvent {
+		if ('POST' !== $request->getMethod()) {
+			throw new MethodNotAllowedHttpException(['POST']);
+		}
+
+		$webhookEvent = WebhookEventFactory::createFromRequest($request);
+		$type = WebhookEventResolver::resolveTypeByClass(get_class($webhookEvent));
+		if (!array_key_exists($type, $tokensByEvent)) {
+			throw new BadRequestHttpException(sprintf('This webhook does not support the "%s" event.', $type));
+		}
+
+		$this->validateToken($request->headers->get('X-Gitlab-Token'), $tokensByEvent[$type]);
+
+		return $webhookEvent;
+	}
+
+	/**
+	 * Validates the request's secret token if tokens are configured; tokens resolving to none deny all.
+	 * @since 2.0.0
+	 * @param string|null $token The token from the request.
+	 * @param string[] $configuredTokens The configured, unresolved tokens.
+	 */
+	private function validateToken(?string $token, array $configuredTokens): void {
+		if ([] === $configuredTokens) {
+			return;
+		}
+
+		if (null === $token || '' === $token) {
+			throw new UnauthorizedHttpException('GitLab secret token', 'Missing secret token.');
+		}
+
+		if (!$this->matchesAny($token, $this->resolveTokens($configuredTokens))) {
+			throw new AccessDeniedHttpException('Invalid secret token.');
+		}
+	}
+
+	/**
+	 * Returns whether the token equals one of the allowed tokens, compared in constant time.
+	 * @since 2.0.0
+	 * @param string $token The token from the request.
+	 * @param string[] $allowedTokens The allowed tokens.
+	 * @return bool Whether the token is allowed.
+	 */
+	private function matchesAny(string $token, array $allowedTokens): bool {
+		foreach ($allowedTokens as $allowedToken) {
+			if (hash_equals($allowedToken, $token)) {
+				return true;
+			}
+		}
+
+		return false;
 	}
 
 	/**
@@ -156,14 +249,12 @@ class GitLabWebhookSubscriber implements EventSubscriberInterface {
 			return;
 		}
 
-		// Build response data
 		$exception = $event->getThrowable();
 		$statusCode = $exception instanceof HttpExceptionInterface
 			? $exception->getStatusCode()
 			: Response::HTTP_INTERNAL_SERVER_ERROR;
 		$data = ['status' => $statusCode, 'message' => $exception->getMessage()];
 
-		// If we're running in dev mode, append a trace
 		if ('dev' === $this->environment) {
 			$data = array_merge($data, ['trace' => $exception->getTrace()]);
 		}

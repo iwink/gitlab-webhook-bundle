@@ -2,7 +2,7 @@
 
 namespace Iwink\GitLabWebhookBundle\Tests\Fixtures;
 
-use Iwink\GitLabWebhookBundle\Annotation\Webhook;
+use Iwink\GitLabWebhookBundle\Attribute\Webhook;
 
 /**
  * Testable controller.
@@ -10,17 +10,50 @@ use Iwink\GitLabWebhookBundle\Annotation\Webhook;
  */
 class WebhookController {
 	/**
-	 * Action without annotation.
+	 * Action without attribute.
 	 * @since 1.0.0
 	 */
-	public function noAnnotation(): void {
+	public function noAttribute(): void {
 	}
 
 	/**
-	 * Annotated action.
+	 * Action with a webhook attribute.
 	 * @since 1.0.0
-	 * @Webhook("pipeline", tokens={"token"})
 	 */
-	public function annotation(): void {
+	#[Webhook('pipeline', tokens: ['token'])]
+	public function attribute(): void {
+	}
+
+	/**
+	 * Action with tokens from container parameters.
+	 * @since 2.0.0
+	 */
+	#[Webhook('pipeline', tokens: ['%gitlab.token%', '%gitlab.tokens%', '%unknown.parameter%', 'prefix-%gitlab.token%'])]
+	public function parameterTokens(): void {
+	}
+
+	/**
+	 * Action whose token parameter resolves to no tokens.
+	 * @since 2.0.0
+	 */
+	#[Webhook('pipeline', tokens: ['%gitlab.empty%'])]
+	public function emptyTokens(): void {
+	}
+
+	/**
+	 * Action with an array parameter embedded in a token.
+	 * @since 2.0.0
+	 */
+	#[Webhook('pipeline', tokens: ['prefix-%gitlab.tokens%'])]
+	public function embeddedArrayToken(): void {
+	}
+
+	/**
+	 * Action with multiple webhook attributes.
+	 * @since 2.0.0
+	 */
+	#[Webhook('push')]
+	#[Webhook('pipeline', tokens: ['token'])]
+	public function multiple(): void {
 	}
 }
