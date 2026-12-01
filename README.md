@@ -103,7 +103,8 @@ configuring the secrets is very flexible.
 
 Parameters are resolved at runtime, so changing a secret (e.g. an environment variable) doesn't require clearing the 
 cache. A token that is exactly an array parameter (`'%gitlab.secret_tokens%'`) accepts each of its values. An unknown
-parameter throws a `LogicException`, so a misspelled parameter never turns into a literal, guessable token.
+parameter, or a parameter (or array item) that isn't a string or integer, throws a `LogicException`, so a
+misconfigured parameter never turns into a literal, guessable token.
 
 ### Multiple webhooks
 
