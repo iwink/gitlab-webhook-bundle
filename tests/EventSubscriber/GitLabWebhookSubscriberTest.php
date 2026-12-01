@@ -56,6 +56,7 @@ class GitLabWebhookSubscriberTest extends TestCase {
 			'gitlab.token' => 'secret',
 			'gitlab.tokens' => ['first', 'second'],
 			'gitlab.empty' => [],
+			'gitlab.numeric_tokens' => [12345],
 		]);
 
 		return new GitLabWebhookSubscriber($environment, new ContainerBag(new Container($parameters)));
@@ -314,6 +315,17 @@ class GitLabWebhookSubscriberTest extends TestCase {
 
 		$request = $this->createWebhookRequest('pipeline', 'Pipeline Hook', 'anything');
 		$this->subscriber->onController($this->createWebhookControllerEvent('embeddedArrayToken', $request));
+	}
+
+	/**
+	 * Test case for {@see GitLabWebhookSubscriber::onController()} with an array parameter of numbers.
+	 * @since 2.0.0
+	 */
+	public function testOnControllerNumericArrayToken(): void {
+		$request = $this->createWebhookRequest('pipeline', 'Pipeline Hook', '12345');
+		$this->subscriber->onController($this->createWebhookControllerEvent('numericTokens', $request));
+
+		self::assertInstanceOf(PipelineEvent::class, $request->attributes->get('_gitlab_event'));
 	}
 
 	/**

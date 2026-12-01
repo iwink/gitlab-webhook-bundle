@@ -141,7 +141,7 @@ class GitLabWebhookSubscriber implements EventSubscriberInterface {
 		if ($isSingleParameter && $this->parameters->has($matches[1])) {
 			$value = $this->parameters->get($matches[1]);
 			if (is_array($value)) {
-				return array_values($value);
+				return array_map('strval', array_values($value));
 			}
 		}
 

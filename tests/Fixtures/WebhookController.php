@@ -49,6 +49,14 @@ class WebhookController {
 	}
 
 	/**
+	 * Action with a token from an array parameter with numeric values.
+	 * @since 2.0.0
+	 */
+	#[Webhook('pipeline', tokens: ['%gitlab.numeric_tokens%'])]
+	public function numericTokens(): void {
+	}
+
+	/**
 	 * Action with multiple webhook attributes.
 	 * @since 2.0.0
 	 */
