@@ -28,11 +28,15 @@ use Symfony\Component\HttpKernel\Exception\UnauthorizedHttpException;
 class GitLabWebhookSubscriber implements EventSubscriberInterface {
 	/**
 	 * Matches a `%parameter%` reference in a token.
+	 * @since 2.0.0
+	 * @var string
 	 */
 	private const PARAMETER_PATTERN = '/%([^%]+)%/';
 
 	/**
 	 * Matches a token that consists of a single `%parameter%` reference.
+	 * @since 2.0.0
+	 * @var string
 	 */
 	private const SINGLE_PARAMETER_PATTERN = '/^%([^%]+)%$/';
 
