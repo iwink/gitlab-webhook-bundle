@@ -11,7 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 - **Breaking:** webhooks are configured with the `Iwink\GitLabWebhookBundle\Attribute\Webhook` PHP attribute instead of
   the `@Webhook` annotation, e.g. `#[Webhook('pipeline', tokens: ['%gitlab.secret_token%'])]`.
-- **Breaking:** requires PHP 8.1 or higher and Symfony 6.4 or 7.x.
+- **Breaking:** requires PHP 8.2 or higher and Symfony 6.4 or 7.x.
 - `%parameter%` references in tokens are resolved at runtime; no cache clear is needed after changing a secret.
 - Tokens are compared in constant time.
 - A token referencing an unknown parameter, or a parameter (or array item) that isn't a string or integer, throws a

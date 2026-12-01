@@ -12,7 +12,7 @@ To use this bundle, install it using [Composer](https://getcomposer.org): `compo
 your project uses [Symfony Flex](https://github.com/symfony/flex), you are done. If not, make sure to enable the bundle
 in your project's `config/bundles.php`.
 
-Requires PHP 8.1 or higher and Symfony 6.4 or 7.x.
+Requires PHP 8.2 or higher and Symfony 6.4 or 7.x.
 
 ### Upgrading from 1.x
 
