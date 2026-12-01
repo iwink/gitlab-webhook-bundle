@@ -16,7 +16,55 @@ class WebhookTest extends TestCase {
 	 * @since 1.0.0
 	 */
 	public function testGetEvent(): void {
-		self::assertSame('type', (new Webhook('type'))->getEvent());
+		self::assertSame('pipeline', (new Webhook('pipeline'))->getEvent());
+	}
+
+	/**
+	 * Data provider for {@see WebhookTest::testEventIsNormalized()}.
+	 * @since 2.0.0
+	 * @return string[][] The data set.
+	 */
+	public function eventNameDataProvider(): array {
+		return [
+			'Capitalized' => ['Pipeline', 'pipeline'],
+			'Multiple words' => ['Merge Request', 'merge request'],
+			'Upper case' => ['TAG', 'tag'],
+		];
+	}
+
+	/**
+	 * Test case for {@see Webhook::getEvent()} normalizing the event name.
+	 * @since 2.0.0
+	 * @param string $event The configured event.
+	 * @param string $expected The normalized event.
+	 * @dataProvider eventNameDataProvider The data provider.
+	 */
+	public function testEventIsNormalized(string $event, string $expected): void {
+		self::assertSame($expected, (new Webhook($event))->getEvent());
+	}
+
+	/**
+	 * Data provider for {@see WebhookTest::testUnknownEvent()}.
+	 * @since 2.0.0
+	 * @return string[][] The data set.
+	 */
+	public function unknownEventDataProvider(): array {
+		return [
+			'Typo' => ['merge_request'],
+			'Abstract base event' => ['webhook'],
+		];
+	}
+
+	/**
+	 * Test case for {@see Webhook::__construct()} with an unknown event.
+	 * @since 2.0.0
+	 * @param string $event The configured event.
+	 * @dataProvider unknownEventDataProvider The data provider.
+	 */
+	public function testUnknownEvent(string $event): void {
+		$this->expectExceptionObject(new \InvalidArgumentException(sprintf('Unknown GitLab webhook event "%s".', $event)));
+
+		new Webhook($event);
 	}
 
 	/**
@@ -24,8 +72,8 @@ class WebhookTest extends TestCase {
 	 * @since 1.1.0
 	 */
 	public function testGetTokens(): void {
-		self::assertSame(['token'], (new Webhook('type', ['token']))->getTokens());
-		self::assertSame([], (new Webhook('type'))->getTokens());
+		self::assertSame(['token'], (new Webhook('push', ['token']))->getTokens());
+		self::assertSame([], (new Webhook('push'))->getTokens());
 	}
 
 	/**
