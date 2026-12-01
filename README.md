@@ -102,8 +102,8 @@ GitLab projects might trigger the same webhook. The tokens can also be defined a
 configuring the secrets is very flexible.
 
 Parameters are resolved at runtime, so changing a secret (e.g. an environment variable) doesn't require clearing the 
-cache. A token that is exactly an array parameter (`'%gitlab.secret_tokens%'`) accepts each of its values, and an 
-unknown parameter is kept as a literal token.
+cache. A token that is exactly an array parameter (`'%gitlab.secret_tokens%'`) accepts each of its values. An unknown
+parameter throws a `LogicException`, so a misspelled parameter never turns into a literal, guessable token.
 
 ### Multiple webhooks
 

@@ -151,15 +151,16 @@ class GitLabWebhookSubscriber implements EventSubscriberInterface {
 	}
 
 	/**
-	 * Returns the value of a matched `%parameter%` reference, or the reference itself if the parameter is unknown.
+	 * Returns the value of a matched `%parameter%` reference.
 	 * @since 2.0.0
 	 * @param string[] $match The regex match: the full reference and the parameter name.
 	 * @return string The value.
+	 * @throws \LogicException If the parameter is unknown or not a scalar.
 	 */
 	private function resolveParameter(array $match): string {
-		[$reference, $name] = $match;
+		$name = $match[1];
 		if (!$this->parameters->has($name)) {
-			return $reference;
+			throw new \LogicException(sprintf('Unknown parameter "%s" in a webhook token.', $name));
 		}
 
 		$value = $this->parameters->get($name);

@@ -28,8 +28,16 @@ class WebhookController {
 	 * Action with tokens from container parameters.
 	 * @since 2.0.0
 	 */
-	#[Webhook('pipeline', tokens: ['%gitlab.token%', '%gitlab.tokens%', '%unknown.parameter%', 'prefix-%gitlab.token%'])]
+	#[Webhook('pipeline', tokens: ['%gitlab.token%', '%gitlab.tokens%', 'prefix-%gitlab.token%'])]
 	public function parameterTokens(): void {
+	}
+
+	/**
+	 * Action with a token that references an unknown parameter.
+	 * @since 2.0.0
+	 */
+	#[Webhook('pipeline', tokens: ['%gitlab.secret_tokn%'])]
+	public function unknownParameterToken(): void {
 	}
 
 	/**

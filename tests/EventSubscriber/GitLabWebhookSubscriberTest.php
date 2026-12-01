@@ -271,7 +271,6 @@ class GitLabWebhookSubscriberTest extends TestCase {
 			'String parameter' => ['secret', true],
 			'Array parameter, first value' => ['first', true],
 			'Array parameter, second value' => ['second', true],
-			'Unknown parameter stays literal' => ['%unknown.parameter%', true],
 			'Embedded parameter' => ['prefix-secret', true],
 			'Unresolved reference' => ['%gitlab.token%', false],
 		];
@@ -315,6 +314,17 @@ class GitLabWebhookSubscriberTest extends TestCase {
 
 		$request = $this->createWebhookRequest('pipeline', 'Pipeline Hook', 'anything');
 		$this->subscriber->onController($this->createWebhookControllerEvent('embeddedArrayToken', $request));
+	}
+
+	/**
+	 * Test case for {@see GitLabWebhookSubscriber::onController()} with a token referencing an unknown parameter.
+	 * @since 2.0.0
+	 */
+	public function testOnControllerUnknownParameterToken(): void {
+		$this->expectExceptionObject(new \LogicException('Unknown parameter "gitlab.secret_tokn" in a webhook token.'));
+
+		$request = $this->createWebhookRequest('pipeline', 'Pipeline Hook', '%gitlab.secret_tokn%');
+		$this->subscriber->onController($this->createWebhookControllerEvent('unknownParameterToken', $request));
 	}
 
 	/**

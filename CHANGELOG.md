@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Breaking:** requires PHP 8.1 or higher and Symfony 6.4 or 7.x.
 - `%parameter%` references in tokens are resolved at runtime; no cache clear is needed after changing a secret.
 - Tokens are compared in constant time.
+- A token referencing an unknown parameter throws a `LogicException` instead of being used literally.
 - Event names in `#[Webhook]` are case-insensitive (as in 1.x) and validated: an unknown event throws an
   `InvalidArgumentException`.
 - A token configuration that resolves to no tokens denies every request instead of allowing it.
