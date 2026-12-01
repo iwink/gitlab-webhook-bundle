@@ -57,6 +57,7 @@ class GitLabWebhookSubscriberTest extends TestCase {
 			'gitlab.tokens' => ['first', 'second'],
 			'gitlab.empty' => [],
 			'gitlab.numeric_tokens' => [12345],
+			'gitlab.nested_tokens' => [['secret']],
 		]);
 
 		return new GitLabWebhookSubscriber($environment, new ContainerBag(new Container($parameters)));
@@ -310,7 +311,7 @@ class GitLabWebhookSubscriberTest extends TestCase {
 	 * @since 2.0.0
 	 */
 	public function testOnControllerEmbeddedArrayToken(): void {
-		$message = 'Parameter "gitlab.tokens" in a webhook token must be a scalar.';
+		$message = 'Parameter "gitlab.tokens" in a webhook token must be a string or an integer.';
 		$this->expectExceptionObject(new \LogicException($message));
 
 		$request = $this->createWebhookRequest('pipeline', 'Pipeline Hook', 'anything');
@@ -326,6 +327,18 @@ class GitLabWebhookSubscriberTest extends TestCase {
 
 		$request = $this->createWebhookRequest('pipeline', 'Pipeline Hook', '%gitlab.secret_tokn%');
 		$this->subscriber->onController($this->createWebhookControllerEvent('unknownParameterToken', $request));
+	}
+
+	/**
+	 * Test case for {@see GitLabWebhookSubscriber::onController()} with an array parameter containing an array.
+	 * @since 2.0.0
+	 */
+	public function testOnControllerNestedArrayToken(): void {
+		$message = 'Parameter "gitlab.nested_tokens" in a webhook token must be a string or an integer.';
+		$this->expectExceptionObject(new \LogicException($message));
+
+		$request = $this->createWebhookRequest('pipeline', 'Pipeline Hook', 'Array');
+		$this->subscriber->onController($this->createWebhookControllerEvent('nestedArrayToken', $request));
 	}
 
 	/**

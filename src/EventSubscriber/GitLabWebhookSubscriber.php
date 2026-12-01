@@ -116,7 +116,7 @@ class GitLabWebhookSubscriber implements EventSubscriberInterface {
 	}
 
 	/**
-	 * Replaces `%parameter%` references in tokens by their container parameter; unknown parameters stay as-is.
+	 * Replaces `%parameter%` references in tokens by their container parameter.
 	 * @since 2.0.0
 	 * @param string[] $tokens The tokens.
 	 * @return string[] The resolved tokens.
@@ -141,7 +141,7 @@ class GitLabWebhookSubscriber implements EventSubscriberInterface {
 		if ($isSingleParameter && $this->parameters->has($matches[1])) {
 			$value = $this->parameters->get($matches[1]);
 			if (is_array($value)) {
-				return array_map('strval', array_values($value));
+				return array_map(fn($item): string => $this->toToken($matches[1], $item), array_values($value));
 			}
 		}
 
@@ -155,7 +155,7 @@ class GitLabWebhookSubscriber implements EventSubscriberInterface {
 	 * @since 2.0.0
 	 * @param string[] $match The regex match: the full reference and the parameter name.
 	 * @return string The value.
-	 * @throws \LogicException If the parameter is unknown or not a scalar.
+	 * @throws \LogicException If the parameter is unknown, or not a string or an integer.
 	 */
 	private function resolveParameter(array $match): string {
 		$name = $match[1];
@@ -163,9 +163,21 @@ class GitLabWebhookSubscriber implements EventSubscriberInterface {
 			throw new \LogicException(sprintf('Unknown parameter "%s" in a webhook token.', $name));
 		}
 
-		$value = $this->parameters->get($name);
-		if (!is_scalar($value)) {
-			throw new \LogicException(sprintf('Parameter "%s" in a webhook token must be a scalar.', $name));
+		return $this->toToken($name, $this->parameters->get($name));
+	}
+
+	/**
+	 * Converts a parameter value to a token; only strings and integers are valid tokens.
+	 * @since 2.0.0
+	 * @param string $name The parameter name.
+	 * @param mixed $value The parameter value.
+	 * @return string The token.
+	 * @throws \LogicException If the value isn't a string or an integer.
+	 */
+	private function toToken(string $name, $value): string {
+		if (!is_string($value) && !is_int($value)) {
+			$message = sprintf('Parameter "%s" in a webhook token must be a string or an integer.', $name);
+			throw new \LogicException($message);
 		}
 
 		return (string) $value;

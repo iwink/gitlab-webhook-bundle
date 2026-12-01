@@ -65,6 +65,14 @@ class WebhookController {
 	}
 
 	/**
+	 * Action with a token from an array parameter that contains a nested array.
+	 * @since 2.0.0
+	 */
+	#[Webhook('pipeline', tokens: ['%gitlab.nested_tokens%'])]
+	public function nestedArrayToken(): void {
+	}
+
+	/**
 	 * Action with multiple webhook attributes.
 	 * @since 2.0.0
 	 */
