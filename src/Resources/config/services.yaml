@@ -11,8 +11,9 @@ services:
     # Register service automatically.
     Iwink\GitLabWebhookBundle\:
         resource: '../../*'
-        exclude: '../../{DependencyInjection,IwinkGitLabWebhookBundle.php}'
+        exclude: '../../{Attribute,DependencyInjection,IwinkGitLabWebhookBundle.php}'
 
     Iwink\GitLabWebhookBundle\EventSubscriber\GitLabWebhookSubscriber:
         arguments:
             $environment: '%kernel.environment%'
+            $parameters: '@parameter_bag'

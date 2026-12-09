@@ -41,42 +41,34 @@ class GitlabEventValueResolverTest extends TestCase {
 	}
 
 	/**
-	 * Data provider for {@see GitLabEventValueResolver::supports()}.
-	 * @since 1.0.0
+	 * Data provider for {@see GitLabEventValueResolverTest::testResolveNothing()}.
+	 * @since 2.0.0
 	 * @return mixed[] The data set.
 	 */
-	public function supportsDataProvider(): array {
+	public function resolveNothingDataProvider(): array {
 		return [
 			'No event' => [
 				$this->createRequest(),
 				$this->createArgument(WebhookEvent::class),
-				false,
 			],
 			'Different argument type' => [
 				$this->createRequest(new JobEvent([])),
 				$this->createArgument('string'),
-				false,
-			],
-			'Supported' => [
-				$this->createRequest(new JobEvent([])),
-				$this->createArgument(WebhookEvent::class),
-				true,
 			],
 		];
 	}
 
 	/**
-	 * Test case for {@see GitLabEventValueResolver::supports()}.
-	 * @since 1.0.0
+	 * Test case for {@see GitLabEventValueResolver::resolve()} when the argument isn't resolvable.
+	 * @since 2.0.0
 	 * @param Request $request The request.
 	 * @param ArgumentMetadata $argument The argument.
-	 * @param bool $expected The expected result.
-	 * @dataProvider supportsDataProvider The data provider.
+	 * @dataProvider resolveNothingDataProvider The data provider.
 	 */
-	public function testSupports(Request $request, ArgumentMetadata $argument, bool $expected): void {
+	public function testResolveNothing(Request $request, ArgumentMetadata $argument): void {
 		$resolver = new GitLabEventValueResolver();
 
-		self::assertSame($expected, $resolver->supports($request, $argument));
+		self::assertSame([], $resolver->resolve($request, $argument));
 	}
 
 	/**
@@ -90,6 +82,6 @@ class GitlabEventValueResolverTest extends TestCase {
 			$this->createArgument(JobEvent::class)
 		);
 
-		self::assertContains($event, $value);
+		self::assertSame([$event], $value);
 	}
 }
